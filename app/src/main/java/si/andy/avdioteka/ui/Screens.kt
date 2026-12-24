@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -101,8 +103,9 @@ fun SearchScreen(vm: AppViewModel, open: (String) -> Unit) {
             },
             singleLine = true,
         )
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Vrstico je mogoče podrsati, da se na ozkem zaslonu gumbi ne stisnejo.
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Razvrsti:", style = MaterialTheme.typography.labelLarge)
             listOf("popular" to "Poslušanja", "best" to "Ocena", "" to "Ujemanje").forEach { (value, label) ->
                 FilterChip(selected = filter.sort == value, onClick = { vm.filter.value = filter.copy(sort = value) },
