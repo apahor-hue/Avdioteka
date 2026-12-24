@@ -59,8 +59,10 @@ class Archive : Source {
         else -> code.trim()
     }
 
-    override suspend fun chapters(book: Book): List<Chapter> =
-        parseFiles(book, fetchText("https://archive.org/metadata/${book.ref}") ?: return emptyList())
+    override suspend fun chapters(book: Book): List<Chapter> {
+        val text = fetchText("https://archive.org/metadata/${book.ref}") ?: return emptyList()
+        return parseFiles(book, text)
+    }
 
     fun parseFiles(book: Book, text: String): List<Chapter> {
         val files = (json.parseToJsonElement(text) as JsonObject).objects("files")
