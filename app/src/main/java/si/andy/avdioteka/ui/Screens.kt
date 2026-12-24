@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -29,12 +30,12 @@ import si.andy.avdioteka.data.BookWithState
 fun length(sec: Long): String = if (sec <= 0) "" else if (sec >= 3600) "${sec / 3600} h ${sec % 3600 / 60} min" else "${sec / 60} min"
 
 fun ratingLine(stars: Double?, votes: Int?, downloads: Long?): String = listOf(
-    if ((votes ?: 0) > 0) "★ %.1f (%d)".format(stars, votes) else "brez ocen",
     when {
         downloads == null || downloads <= 0 -> ""
-        downloads >= 1000 -> "${downloads / 1000} tis. prenosov"
-        else -> "$downloads prenosov"
+        downloads >= 1000 -> "${downloads / 1000} tis. poslušanj"
+        else -> "$downloads poslušanj"
     },
+    if ((votes ?: 0) > 0) "★ %.1f (%d)".format(stars, votes) else "brez ocen",
 ).filter { it.isNotBlank() }.joinToString(" · ")
 
 @Composable
@@ -85,6 +86,7 @@ fun SearchScreen(vm: AppViewModel, open: (String) -> Unit) {
     val languages by vm.languages.collectAsStateWithLifecycle()
     val count by vm.count.collectAsStateWithLifecycle()
     val sync by vm.syncText.collectAsStateWithLifecycle()
+    val rated by vm.rated.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = filter.query,
@@ -99,8 +101,10 @@ fun SearchScreen(vm: AppViewModel, open: (String) -> Unit) {
             },
             singleLine = true,
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-            items(listOf("best" to "Najboljše", "popular" to "Najbolj poslušane", "" to "Ujemanje")) { (value, label) ->
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Razvrsti:", style = MaterialTheme.typography.labelLarge)
+            listOf("popular" to "Poslušanja", "best" to "Ocena", "" to "Ujemanje").forEach { (value, label) ->
                 FilterChip(selected = filter.sort == value, onClick = { vm.filter.value = filter.copy(sort = value) },
                     label = { Text(label) })
             }
@@ -110,7 +114,7 @@ fun SearchScreen(vm: AppViewModel, open: (String) -> Unit) {
             filter.language) { vm.filter.value = filter.copy(language = it) }
         Chips(vm.sources, filter.source) { vm.filter.value = filter.copy(source = it) }
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(listOf("$count knjig v katalogu", sync).filter { it.isNotBlank() }.joinToString(" · "),
+        Text(listOf("$count knjig", "$rated s številom poslušanj", sync).filter { it.isNotBlank() }.joinToString(" · "),
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
         if (results.isEmpty()) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (count == 0) "Katalog je še prazen. Vpiši iskanje ali ga naloži zdaj." else "Ni zadetkov.")
@@ -159,7 +163,10 @@ fun SourcesScreen(vm: AppViewModel) {
     var url by rememberSaveable { mutableStateOf("") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(vm::folder) }
     val web = LocalUriHandler.current
+    val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Text("Avdioteka $version") }
         item { Text("Katalog", style = MaterialTheme.typography.titleMedium) }
         item { Text("$count knjig. ${sync}") }
         item { Button(onClick = vm::sync) { Text("Osveži zdaj (tudi mobilni podatki)") } }

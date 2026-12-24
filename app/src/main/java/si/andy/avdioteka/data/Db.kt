@@ -86,6 +86,7 @@ interface BookDao {
     @Query("SELECT DISTINCT language FROM books WHERE language != '' ORDER BY language") fun languages(): Flow<List<String>>
     @Query("DELETE FROM books WHERE source = :source") suspend fun deleteSource(source: String)
 
+    @Query("SELECT COUNT(*) FROM books b JOIN ratings r ON r.archiveId = b.archiveId") fun ratedCount(): Flow<Int>
     @Upsert suspend fun upsertRatings(ratings: List<Rating>)
     @Query("SELECT COUNT(*) FROM ratings") suspend fun ratingCount(): Int
     @Query("SELECT * FROM ratings WHERE archiveId = :id") fun watchRating(id: String): Flow<Rating?>

@@ -16,7 +16,7 @@ import si.andy.avdioteka.player.PlayerConnection
 import si.andy.avdioteka.sources.Review
 import si.andy.avdioteka.sources.bookRating
 
-data class Filter(val query: String = "", val genre: String = "", val language: String = "", val source: String = "", val sort: String = "best")
+data class Filter(val query: String = "", val genre: String = "", val language: String = "", val source: String = "", val sort: String = "popular")
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -37,6 +37,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val count = dao.count().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val rated = dao.ratedCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val languages = dao.languages().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val history = dao.history().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val favorites = dao.favorites().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -53,6 +54,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     init {
+        // Takoj ob zagonu, ne glede na to, kdaj sistem požene opravilo v ozadju.
+        viewModelScope.launch { quietly { app.repo.loadRatings() } }
         viewModelScope.launch {
             filter.map { it.query.trim() }.distinctUntilChanged().debounce(600).collectLatest { q ->
                 if (q.length < 3) return@collectLatest

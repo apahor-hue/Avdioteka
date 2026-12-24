@@ -24,6 +24,9 @@ class SmokeTest {
             val book = app.librivox.search("Pride and Prejudice").first()
             app.dao.upsert(listOf(book))
             assertTrue(app.dao.search("pride*", "Pride", "", "", "", "best").first().isNotEmpty())
+            app.repo.loadRatings()
+            val top = app.dao.browse("", "", "", "popular").first().first()
+            assertTrue("razvrščanje po poslušanjih ne dela", (top.downloads ?: 0) > 0)
             val chapters = app.repo.chapters(book)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
             val player = withContext(Dispatchers.Main) { PlayerConnection(app, scope) }

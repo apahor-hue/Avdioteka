@@ -27,20 +27,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val prefs = app.getSharedPreferences("sync", Context.MODE_PRIVATE)
         return try {
             // Najprej ocene, da se takoj vidi, kaj je dobro.
-            if (app.dao.ratingCount() == 0 || System.currentTimeMillis() - prefs.getLong("ratedAt", 0) > TimeUnit.DAYS.toMillis(7)) {
-                var cursor: String? = null
-                var total = 0
-                do {
-                    val (ratings, next) = app.archive.ratings(cursor)
-                    app.dao.upsertRatings(ratings)
-                    total += ratings.size
-                    cursor = next
-                    setProgress(workDataOf("text" to "Ocene: $total"))
-                } while (cursor != null)
-                prefs.edit().putLong("ratedAt", System.currentTimeMillis()).apply()
-            }
+            app.repo.loadRatings { setProgress(workDataOf("text" to "Ocene: $it")) }
             // Internet Archive: najbolj priljubljeni, hitro da nekaj za brskanje.
-            for (page in 1..10) {
+            // Ob nadaljevanju prekinjenega prenosa teh strani ne ponavljamo.
+            if (prefs.getInt("offset2", 0) == 0) for (page in 1..10) {
                 val books = app.archive.page(page, 200)
                 if (books.isEmpty()) break
                 app.dao.upsert(books)
@@ -68,14 +58,16 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     companion object {
-        const val NAME = "sync"
+        const val NAME = "sync2"
 
         fun schedule(context: Context) {
-            val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build()
+            val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
             val wm = WorkManager.getInstance(context)
+            // Staro opravilo je čakalo na neomejeno omrežje, česar VPN pogosto ne javi.
+            wm.cancelUniqueWork("sync")
             wm.enqueueUniqueWork(NAME, ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints).build())
-            wm.enqueueUniquePeriodicWork("sync-weekly", ExistingPeriodicWorkPolicy.KEEP,
+            wm.enqueueUniquePeriodicWork("sync-weekly", ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<SyncWorker>(7, TimeUnit.DAYS)
                     .setInitialDelay(7, TimeUnit.DAYS).setConstraints(constraints).build())
         }

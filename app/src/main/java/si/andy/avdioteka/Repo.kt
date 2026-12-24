@@ -1,6 +1,9 @@
 package si.andy.avdioteka
 
+import android.content.Context
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -28,6 +31,25 @@ class Repo(private val app: App) {
                 }
             }
         }.awaitAll().filterNotNull()
+    }
+
+    private val ratingLock = Mutex()
+
+    /** Ocene in število poslušanj; enkrat na teden. */
+    suspend fun loadRatings(progress: suspend (Int) -> Unit = {}) = ratingLock.withLock {
+        val prefs = app.getSharedPreferences("sync", Context.MODE_PRIVATE)
+        val fresh = System.currentTimeMillis() - prefs.getLong("ratedAt", 0) < 7 * 24 * 3600_000L
+        if (fresh && dao.ratingCount() > 0) return@withLock
+        var cursor: String? = null
+        var total = 0
+        do {
+            val (ratings, next) = app.archive.ratings(cursor)
+            dao.upsertRatings(ratings)
+            total += ratings.size
+            cursor = next
+            progress(total)
+        } while (cursor != null)
+        prefs.edit().putLong("ratedAt", System.currentTimeMillis()).apply()
     }
 
     suspend fun chapters(book: Book, refresh: Boolean = false): List<Chapter> {
