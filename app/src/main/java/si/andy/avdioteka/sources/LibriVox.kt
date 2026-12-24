@@ -50,6 +50,7 @@ class LibriVox : Source {
                 durationSec = b.str("totaltimesecs").toLongOrNull() ?: 0,
                 genres = Genres.tag(b.objects("genres").joinToString(" ; ") { it.str("name") }),
                 popularity = 1000,
+                archiveId = archive,
             )
         }
     }

@@ -77,6 +77,17 @@ object NaturalOrder : Comparator<String> {
     }
 }
 
+/** Ocena knjige same (ne posnetka) med bralci Open Library: povprečje in število glasov. */
+suspend fun bookRating(title: String, author: String): Pair<Double, Int>? {
+    val url = "https://openlibrary.org/search.json?title=${enc(title.substringBefore('(').trim())}" +
+        "&author=${enc(author.substringBefore(','))}&fields=ratings_average,ratings_count&limit=1"
+    val text = fetchText(url) ?: return null
+    val doc = (json.parseToJsonElement(text) as JsonObject).objects("docs").firstOrNull() ?: return null
+    val stars = doc.str("ratings_average").toDoubleOrNull() ?: return null
+    val votes = doc.str("ratings_count").toIntOrNull() ?: return null
+    return if (votes > 0) stars to votes else null
+}
+
 object Genres {
     private val map = linkedMapOf(
         "Kriminalke" to listOf("crime", "mystery", "detective"),

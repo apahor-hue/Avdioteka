@@ -28,6 +28,15 @@ import si.andy.avdioteka.data.BookWithState
 
 fun length(sec: Long): String = if (sec <= 0) "" else if (sec >= 3600) "${sec / 3600} h ${sec % 3600 / 60} min" else "${sec / 60} min"
 
+fun ratingLine(stars: Double?, votes: Int?, downloads: Long?): String = listOf(
+    if ((votes ?: 0) > 0) "★ %.1f (%d)".format(stars, votes) else "brez ocen",
+    when {
+        downloads == null || downloads <= 0 -> ""
+        downloads >= 1000 -> "${downloads / 1000} tis. prenosov"
+        else -> "$downloads prenosov"
+    },
+).filter { it.isNotBlank() }.joinToString(" · ")
+
 @Composable
 fun Cover(url: String?, size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -50,7 +59,10 @@ fun BookRow(item: BookWithState, onClick: () -> Unit) {
         leadingContent = { Cover(book.coverUrl, 56.dp) },
         headlineContent = { Text(book.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
-            Text(listOf(book.author, length(book.durationSec), status).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 2)
+            Column {
+                Text(listOf(book.author, length(book.durationSec), status).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 2)
+                Text(ratingLine(item.stars, item.votes, item.downloads), color = MaterialTheme.colorScheme.primary)
+            }
         },
     )
 }
@@ -87,6 +99,12 @@ fun SearchScreen(vm: AppViewModel, open: (String) -> Unit) {
             },
             singleLine = true,
         )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            items(listOf("best" to "Najboljše", "popular" to "Najbolj poslušane", "" to "Ujemanje")) { (value, label) ->
+                FilterChip(selected = filter.sort == value, onClick = { vm.filter.value = filter.copy(sort = value) },
+                    label = { Text(label) })
+            }
+        }
         Chips(si.andy.avdioteka.sources.Genres.all.map { it to it }, filter.genre) { vm.filter.value = filter.copy(genre = it) }
         Chips(languages.map { it to it }.sortedBy { if (it.first == "Slovene") "0" else if (it.first == "English") "1" else it.first },
             filter.language) { vm.filter.value = filter.copy(language = it) }

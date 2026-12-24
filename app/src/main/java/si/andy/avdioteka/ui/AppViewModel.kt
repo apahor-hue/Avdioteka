@@ -13,8 +13,10 @@ import si.andy.avdioteka.data.Book
 import si.andy.avdioteka.download.DownloadWorker
 import si.andy.avdioteka.download.SyncWorker
 import si.andy.avdioteka.player.PlayerConnection
+import si.andy.avdioteka.sources.Review
+import si.andy.avdioteka.sources.bookRating
 
-data class Filter(val query: String = "", val genre: String = "", val language: String = "", val source: String = "")
+data class Filter(val query: String = "", val genre: String = "", val language: String = "", val source: String = "", val sort: String = "best")
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -30,8 +32,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val results = filter.flatMapLatest { f ->
         val words = f.query.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotBlank() }
-        if (words.isEmpty()) dao.browse(f.genre, f.language, f.source)
-        else dao.search(words.joinToString(" ") { "${it.lowercase()}*" }, f.query.trim(), f.genre, f.language, f.source)
+        if (words.isEmpty()) dao.browse(f.genre, f.language, f.source, f.sort)
+        else dao.search(words.joinToString(" ") { "${it.lowercase()}*" }, f.query.trim(), f.genre, f.language, f.source, f.sort)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val count = dao.count().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
@@ -73,6 +75,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             message.value = e.message ?: "Napaka"
         }
+    }
+
+    fun rating(archiveId: String) = dao.watchRating(archiveId)
+
+    suspend fun reviews(book: Book): List<Review> = quietly {
+        if (book.archiveId.isBlank()) emptyList() else app.archive.reviews(book.archiveId)
+    } ?: emptyList()
+
+    suspend fun readersRating(book: Book): Pair<Double, Int>? = quietly { bookRating(book.title, book.author) }
+
+    /** Ocene so dodatek: če strežnik ne odgovori, jih preprosto ne pokažemo. */
+    private suspend fun <T> quietly(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     fun loadChapters(book: Book) = run { app.repo.chapters(book) }

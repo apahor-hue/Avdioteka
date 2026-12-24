@@ -2,6 +2,8 @@ package si.andy.avdioteka.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "books", indices = [Index("source"), Index("language")])
@@ -18,6 +20,8 @@ data class Book(
     /** Oblika "|Kriminalke|Humor|". */
     val genres: String = "",
     val popularity: Long = 0,
+    /** Identifikator na Internet Archivu, prek njega dobimo ocene. */
+    @ColumnInfo(defaultValue = "") val archiveId: String = "",
 ) {
     val genreList get() = genres.split('|').filter { it.isNotBlank() }
 }
@@ -47,7 +51,14 @@ data class BookState(
     val favorite: Boolean = false,
 )
 
+/** Ocene poslušalcev z Internet Archiva. */
+@Entity(tableName = "ratings")
+data class Rating(@PrimaryKey val archiveId: String, val stars: Double, val votes: Int, val downloads: Long)
+
 data class BookWithState(
+    val stars: Double?,
+    val votes: Int?,
+    val downloads: Long?,
     @Embedded val book: Book,
     val chapterIdx: Int?,
     val positionMs: Long?,
@@ -57,9 +68,14 @@ data class BookWithState(
 )
 
 private const val JOINED =
-    "SELECT b.*, s.chapterIdx, s.positionMs, s.lastPlayed, s.finished, s.favorite FROM books b LEFT JOIN state s ON s.bookId = b.id"
+    "SELECT b.*, s.chapterIdx, s.positionMs, s.lastPlayed, s.finished, s.favorite, r.stars, r.votes, r.downloads " +
+        "FROM books b LEFT JOIN state s ON s.bookId = b.id LEFT JOIN ratings r ON r.archiveId = b.archiveId"
 private const val FILTERS =
     " (:genre = '' OR b.genres LIKE '%|' || :genre || '|%') AND (:language = '' OR b.language = :language) AND (:source = '' OR b.source = :source)"
+
+private const val SCORE = "(COALESCE(r.stars, 0) * COALESCE(r.votes, 0) + 17.5) / (COALESCE(r.votes, 0) + 5)"
+private const val SORT =
+    "(CASE :sort WHEN 'best' THEN $SCORE WHEN 'popular' THEN COALESCE(r.downloads, 0) ELSE 0 END) DESC"
 
 @Dao
 interface BookDao {
@@ -70,15 +86,19 @@ interface BookDao {
     @Query("SELECT DISTINCT language FROM books WHERE language != '' ORDER BY language") fun languages(): Flow<List<String>>
     @Query("DELETE FROM books WHERE source = :source") suspend fun deleteSource(source: String)
 
-    @Query("$JOINED WHERE $FILTERS ORDER BY b.popularity DESC, b.title LIMIT 300")
-    fun browse(genre: String, language: String, source: String): Flow<List<BookWithState>>
+    @Upsert suspend fun upsertRatings(ratings: List<Rating>)
+    @Query("SELECT COUNT(*) FROM ratings") suspend fun ratingCount(): Int
+    @Query("SELECT * FROM ratings WHERE archiveId = :id") fun watchRating(id: String): Flow<Rating?>
+
+    @Query("$JOINED WHERE $FILTERS ORDER BY $SORT, COALESCE(r.downloads, 0) DESC, b.popularity DESC, b.title LIMIT 300")
+    fun browse(genre: String, language: String, source: String, sort: String): Flow<List<BookWithState>>
 
     @Query(
         "$JOINED JOIN books_fts ON books_fts.rowid = b.rowid WHERE books_fts MATCH :match AND $FILTERS " +
-            "ORDER BY (b.title LIKE :prefix || '%') DESC, (b.title LIKE '%' || :prefix || '%') DESC, " +
-            "(b.author LIKE '%' || :prefix || '%') DESC, b.popularity DESC, b.title LIMIT 300"
+            "ORDER BY $SORT, (b.title LIKE :prefix || '%') DESC, (b.title LIKE '%' || :prefix || '%') DESC, " +
+            "(b.author LIKE '%' || :prefix || '%') DESC, COALESCE(r.downloads, 0) DESC, b.title LIMIT 300"
     )
-    fun search(match: String, prefix: String, genre: String, language: String, source: String): Flow<List<BookWithState>>
+    fun search(match: String, prefix: String, genre: String, language: String, source: String, sort: String): Flow<List<BookWithState>>
 
     @Query("$JOINED WHERE s.lastPlayed > 0 ORDER BY s.lastPlayed DESC")
     fun history(): Flow<List<BookWithState>>
@@ -101,11 +121,21 @@ interface BookDao {
     @Upsert suspend fun saveState(state: BookState)
 }
 
-@Database(entities = [Book::class, BookFts::class, Chapter::class, BookState::class], version = 1, exportSchema = false)
+@Database(entities = [Book::class, BookFts::class, Chapter::class, BookState::class, Rating::class], version = 2, exportSchema = false)
 abstract class Db : RoomDatabase() {
     abstract fun dao(): BookDao
 
     companion object {
-        fun create(context: Context) = Room.databaseBuilder(context, Db::class.java, "avdioteka.db").build()
+        private val ADD_RATINGS = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN archiveId TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS ratings (archiveId TEXT NOT NULL, stars REAL NOT NULL, " +
+                        "votes INTEGER NOT NULL, downloads INTEGER NOT NULL, PRIMARY KEY(archiveId))")
+            }
+        }
+
+        fun create(context: Context) = Room.databaseBuilder(context, Db::class.java, "avdioteka.db")
+            .addMigrations(ADD_RATINGS).build()
     }
 }

@@ -26,6 +26,19 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val app = applicationContext as App
         val prefs = app.getSharedPreferences("sync", Context.MODE_PRIVATE)
         return try {
+            // Najprej ocene, da se takoj vidi, kaj je dobro.
+            if (app.dao.ratingCount() == 0 || System.currentTimeMillis() - prefs.getLong("ratedAt", 0) > TimeUnit.DAYS.toMillis(7)) {
+                var cursor: String? = null
+                var total = 0
+                do {
+                    val (ratings, next) = app.archive.ratings(cursor)
+                    app.dao.upsertRatings(ratings)
+                    total += ratings.size
+                    cursor = next
+                    setProgress(workDataOf("text" to "Ocene: $total"))
+                } while (cursor != null)
+                prefs.edit().putLong("ratedAt", System.currentTimeMillis()).apply()
+            }
             // Internet Archive: najbolj priljubljeni, hitro da nekaj za brskanje.
             for (page in 1..10) {
                 val books = app.archive.page(page, 200)
@@ -33,19 +46,19 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 app.dao.upsert(books)
                 setProgress(workDataOf("text" to "Internet Archive: stran $page"))
             }
-            val since = prefs.getLong("since", 0)
+            val since = prefs.getLong("since2", 0)
             val started = System.currentTimeMillis() / 1000
-            var offset = prefs.getInt("offset", 0)
+            var offset = prefs.getInt("offset2", 0)
             while (true) {
                 val books = app.librivox.page(offset, 100, since)
                 if (books.isEmpty()) break
                 app.dao.upsert(books)
                 offset += 100
-                prefs.edit().putInt("offset", offset).apply()
+                prefs.edit().putInt("offset2", offset).apply()
                 setProgress(workDataOf("text" to "LibriVox: $offset knjig"))
                 delay(300)
             }
-            prefs.edit().putInt("offset", 0).putLong("since", started).apply()
+            prefs.edit().putInt("offset2", 0).putLong("since2", started).apply()
             Result.success()
         } catch (e: CancellationException) {
             throw e

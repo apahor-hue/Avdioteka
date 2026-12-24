@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import si.andy.avdioteka.player.Playback
+import si.andy.avdioteka.sources.Review
 
 fun clock(ms: Long): String {
     val s = ms / 1000
@@ -32,6 +33,9 @@ fun BookScreen(vm: AppViewModel, id: String, close: () -> Unit) {
     val b = book ?: return
     LaunchedEffect(b.id) { vm.loadChapters(b) }
     var expanded by remember { mutableStateOf(false) }
+    val rating by remember(b.archiveId) { vm.rating(b.archiveId) }.collectAsStateWithLifecycle(null)
+    val reviews by produceState(emptyList<Review>(), b.id) { value = vm.reviews(b) }
+    val readers by produceState<Pair<Double, Int>?>(null, b.id) { value = vm.readersRating(b) }
     val busy = work.any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
     val saved = chapters.count { it.localPath != null }
     val started = (state?.lastPlayed ?: 0) > 0 && state?.finished != true
@@ -49,6 +53,9 @@ fun BookScreen(vm: AppViewModel, id: String, close: () -> Unit) {
                             .joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                Text("Posnetek: " + ratingLine(rating?.stars, rating?.votes, rating?.downloads),
+                    color = MaterialTheme.colorScheme.primary)
+                readers?.let { (stars, votes) -> Text("Knjiga med bralci: ★ %.1f (%d)".format(stars, votes)) }
                 Button(onClick = { vm.play(b) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (started) "Nadaljuj (poglavje ${state!!.chapterIdx + 1}, ${clock(state!!.positionMs)})" else "Predvajaj")
                 }
@@ -71,6 +78,17 @@ fun BookScreen(vm: AppViewModel, id: String, close: () -> Unit) {
                 if (busy) Text("Prenašam: $saved / ${chapters.size}")
                 if (b.description.isNotBlank()) Text(b.description, maxLines = if (expanded) Int.MAX_VALUE else 4,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { expanded = !expanded })
+                if (reviews.isNotEmpty()) {
+                    var all by remember { mutableStateOf(false) }
+                    Text("Mnenja poslušalcev", style = MaterialTheme.typography.titleMedium)
+                    reviews.take(if (all) reviews.size else 2).forEach { r ->
+                        Column {
+                            Text("★".repeat(r.stars.coerceIn(0, 5)) + " " + r.title, style = MaterialTheme.typography.titleSmall)
+                            Text(r.body, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (!all && reviews.size > 2) TextButton(onClick = { all = true }) { Text("Vsa mnenja (${reviews.size})") }
+                }
                 if (chapters.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }

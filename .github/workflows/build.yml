@@ -17,11 +17,6 @@ jobs:
         with: { gradle-version: "8.11.1" }
       - name: Prevod in testi
         run: gradle --no-daemon assembleDebug testDebugUnitTest --tests '*ParsingTest'
-      - name: Objavi APK
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Avdioteka.apk
-          gh release create "v1.0.$GITHUB_RUN_NUMBER" Avdioteka.apk --title "Avdioteka 1.0.$GITHUB_RUN_NUMBER" --notes "Prenesi Avdioteka.apk na telefon in odpri." --latest
       - name: Test virov v živo
         run: gradle --no-daemon testDebugUnitTest --tests '*LiveSourcesTest' -i | grep -E "zadetkov|poglavij|Stran|Internet Archive|FAIL|Exception|BUILD|Test " ; exit ${PIPESTATUS[0]}
   emulator:
@@ -39,7 +34,30 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env: { GH_TOKEN: "${{ github.token }}" }
         with:
           api-level: 34
           arch: x86_64
-          script: gradle --no-daemon connectedDebugAndroidTest || (adb logcat -d | grep -E "AndroidRuntime|TestRunner|position=|ExoPlayer" | tail -150; exit 1)
+          script: sh ci/emulator.sh
+      - name: Shrani posnetek zaslona
+        if: always()
+        run: |
+          [ -f screen.png ] || exit 0
+          mkdir /tmp/s && cp screen.png /tmp/s/ && cd /tmp/s && git init -q -b screens && git add . 
+          git -c user.name=ci -c user.email=ci@localhost commit -qm screen
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screens
+  release:
+    needs: [build, emulator]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - name: Objavi APK
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk Avdioteka.apk
+          gh release create "v1.0.$GITHUB_RUN_NUMBER" Avdioteka.apk --title "Avdioteka 1.0.$GITHUB_RUN_NUMBER" --notes "Prenesi Avdioteka.apk na telefon in odpri." --latest

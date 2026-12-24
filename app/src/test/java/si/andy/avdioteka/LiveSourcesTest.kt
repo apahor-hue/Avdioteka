@@ -26,6 +26,17 @@ class LiveSourcesTest {
         assertTrue(page.count { it.genres.isNotBlank() } > 30)
     }
 
+    @Test fun ratings() = runBlocking {
+        val source = Archive()
+        val (list, cursor) = source.ratings(null)
+        println("Stran ocen: ${list.size}, ocenjenih ${list.count { it.votes > 0 }}, več strani ${cursor != null}")
+        assertTrue(list.size > 1000 && list.any { it.votes > 0 })
+        val book = LibriVox().search("Pride and Prejudice").first { it.archiveId.isNotBlank() }
+        val reviews = source.reviews(book.archiveId)
+        println("Stran mnenj: ${reviews.size} za ${book.archiveId}")
+        println("Stran Open Library: ${bookRating(book.title, book.author)}")
+    }
+
     @Test fun archive() = runBlocking {
         val source = Archive()
         val books = source.page(1, 50)
