@@ -18,7 +18,9 @@ class SmokeTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as App
         val device = UiDevice.getInstance(instrumentation)
-        ActivityScenario.launch(MainActivity::class.java).use {
+        // Brez close(): po ugasnjenem zaslonu ta v testni knjižnici odpove.
+        ActivityScenario.launch(MainActivity::class.java)
+        run {
             val book = app.librivox.search("Pride and Prejudice").first()
             app.dao.upsert(listOf(book))
             assertTrue(app.dao.search("pride*", "Pride", "", "", "").first().isNotEmpty())
@@ -34,7 +36,15 @@ class SmokeTest {
             println("position=$position saved=$saved")
             assertTrue("predvajanje se je ustavilo", player.state.value.playing && position > 10_000)
             assertTrue("mesto ni shranjeno", (saved?.positionMs ?: 0) > 5_000)
-            withContext(Dispatchers.Main) { player.toggle() }
+            // Skok tik pred konec zadnjega poglavja: knjiga se mora označiti kot končana.
+            withContext(Dispatchers.Main) { player.play(book, chapters, chapters.lastIndex, 0) }
+            withTimeout(90_000) {
+                while (player.state.value.chapterIdx != chapters.lastIndex || player.state.value.durationMs <= 0) delay(500)
+            }
+            withContext(Dispatchers.Main) { player.seek(player.state.value.durationMs - 2000) }
+            withTimeout(60_000) { while (app.dao.state(book.id)?.finished != true) delay(500) }
+            delay(3_000)
+            assertTrue("oznaka končano se je izgubila", app.dao.state(book.id)?.finished == true)
             scope.cancel()
             device.wakeUp()
         }

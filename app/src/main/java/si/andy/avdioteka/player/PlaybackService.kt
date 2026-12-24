@@ -15,6 +15,8 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import si.andy.avdioteka.App
 import si.andy.avdioteka.MainActivity
 import si.andy.avdioteka.data.BookState
@@ -22,6 +24,7 @@ import si.andy.avdioteka.data.BookState
 /** Predvaja tudi ob zaklenjenem telefonu in sam shranjuje mesto. */
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private val saving = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as App
 
@@ -44,7 +47,7 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = save()
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) = save()
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) save(finished = true)
+                if (playbackState == Player.STATE_ENDED) save()
             }
         })
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
@@ -69,17 +72,22 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun save(finished: Boolean = false) {
+    private fun save() {
         val player = session?.player ?: return
         val mediaId = player.currentMediaItem?.mediaId ?: return
         if (player.playbackState == Player.STATE_IDLE) return
         val bookId = mediaId.substringBeforeLast('#')
         val idx = mediaId.substringAfterLast('#').toIntOrNull() ?: return
         val position = player.currentPosition.coerceAtLeast(0)
+        val ended = player.playbackState == Player.STATE_ENDED
+        val playing = player.isPlaying
         app.scope.launch {
-            val old = app.dao.state(bookId) ?: BookState(bookId)
-            app.dao.saveState(old.copy(chapterIdx = idx, positionMs = position,
-                lastPlayed = System.currentTimeMillis(), finished = finished))
+            saving.withLock {
+                val old = app.dao.state(bookId) ?: BookState(bookId)
+                // Oznaka "končano" ostane, dokler knjige znova ne začneš predvajati.
+                app.dao.saveState(old.copy(chapterIdx = idx, positionMs = position,
+                    lastPlayed = System.currentTimeMillis(), finished = ended || (old.finished && !playing)))
+            }
         }
     }
 
